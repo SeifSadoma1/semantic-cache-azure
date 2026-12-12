@@ -53,10 +53,15 @@ for r in "$LOC" "${REGIONS[@]}"; do
          --admin-username azureuser --generate-ssh-keys --public-ip-sku Standard \
          --nsg-rule SSH --no-wait -o none 2>/tmp/vm_err
     # --no-wait avoids an az CLI bug that hides the real error; then wait for the VM ourselves
-    if az vm wait -g "$RG" -n "$VM" --created --timeout 600 2>>/tmp/vm_err && \
-       [ "$(az vm show -g "$RG" -n "$VM" --query provisioningState -o tsv 2>/dev/null)" = "Succeeded" ]; then
-      SIZE="$s"; VMLOC="$r"; break
-    fi
+    ok=""
+    for i in $(seq 1 60); do   # up to ~10 minutes
+      st=$(az vm show -g "$RG" -n "$VM" --query provisioningState -o tsv 2>/dev/null)
+      [ "$st" = "Succeeded" ] && { ok=1; break; }
+      dep=$(az deployment group list -g "$RG" --query "sort_by([?starts_with(name,'vm_deploy')], &properties.timestamp)[-1].properties.provisioningState" -o tsv 2>/dev/null)
+      [ "$dep" = "Failed" ] && break
+      sleep 10
+    done
+    if [ -n "$ok" ]; then SIZE="$s"; VMLOC="$r"; break; fi
     az deployment group list -g "$RG" --query "[?properties.provisioningState=='Failed'] | [-1].properties.error.details[0].message" -o tsv >> /tmp/vm_err 2>/dev/null
     echo "   failed: $(grep -v '^WARNING' /tmp/vm_err | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
     az vm delete -g "$RG" -n "$VM" --yes -o none 2>/dev/null || true
