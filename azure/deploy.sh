@@ -41,6 +41,9 @@ echo "== Storage account $SA created in $LOC =="
 CONN=$(az storage account show-connection-string -n "$SA" -g "$RG" -o tsv)
 
 SIZE=""; VMLOC=""
+# reuse any VM that already exists in the resource group (e.g. the one made by diagnose.sh)
+EXISTING=$(az vm list -g "$RG" --query "[?provisioningState=='Succeeded'] | [0].name" -o tsv 2>/dev/null)
+[ -n "$EXISTING" ] && VM="$EXISTING"
 if az vm show -g "$RG" -n "$VM" -o none 2>/dev/null; then
   SIZE=$(az vm show -g "$RG" -n "$VM" --query hardwareProfile.vmSize -o tsv); VMLOC=$(az vm show -g "$RG" -n "$VM" --query location -o tsv)
   echo "== Reusing VM $VM ($SIZE, $VMLOC) =="
@@ -71,14 +74,6 @@ for r in "$LOC" "${REGIONS[@]}"; do
 done
 [ -z "$SIZE" ] && { echo "Could not create a VM. Send the messages above to Claude."; exit 1; }
 echo "== VM $VM ($SIZE) is running in $VMLOC =="
-
-if az vm show -g "$RG" -n vm-test-diag -o none 2>/dev/null; then
-  echo "== Removing the test VM from the diagnosis step =="
-  az vm delete -g "$RG" -n vm-test-diag --yes -o none
-  for t in networkInterfaces publicIPAddresses networkSecurityGroups disks virtualNetworks; do
-    for id in $(az resource list -g "$RG" --query "[?contains(name,'vm-test-diag')].id" -o tsv); do az resource delete --ids "$id" -o none 2>/dev/null; done
-  done
-fi
 
 cat > /tmp/start_job.sh <<INNER
 #!/bin/bash

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run in Azure Cloud Shell. "bash demo.sh start" opens the web demo, "bash demo.sh stop" closes it.
-RG=${RG:-rg-semantic-cache}; VM=${VM:-vm-semantic-cache}
+RG=${RG:-rg-semantic-cache}; VM=${VM:-$(az vm list -g "$RG" --query "[0].name" -o tsv)}
 if [ "${1:-start}" = "start" ]; then
   az vm start -g "$RG" -n "$VM" -o none
   az vm open-port -g "$RG" -n "$VM" --port 8000 --priority 1010 -o none
