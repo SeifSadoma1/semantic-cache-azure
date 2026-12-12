@@ -16,37 +16,52 @@ echo "Paste your Gemini API key (from aistudio.google.com/apikey) and press Ente
 read -rs GEMINI_API_KEY; echo
 [ -z "$GEMINI_API_KEY" ] && { echo "No key given, stopping."; exit 1; }
 
+ALLOWED=$(az policy assignment list --query "[?parameters.listOfAllowedLocations].parameters.listOfAllowedLocations.value | [0]" -o tsv 2>/dev/null | tr '\t' ' ')
+if [ -n "$ALLOWED" ]; then echo "== Regions allowed by your subscription: $ALLOWED =="; REGIONS=($ALLOWED); fi
+
 echo "== Registering resource providers (first time only, ~1-2 min) =="
 for p in Microsoft.Storage Microsoft.Compute Microsoft.Network; do az provider register -n "$p" --wait -o none; done
 
-SA="semcache$(tr -dc 'a-z0-9' </dev/urandom | head -c 8)"
-LOC=""
+SA=$(az storage account list -g "$RG" --query "[0].name" -o tsv 2>/dev/null)
+LOC=$(az storage account list -g "$RG" --query "[0].location" -o tsv 2>/dev/null)
+[ -n "$SA" ] && echo "== Reusing storage account $SA ($LOC) =="
+[ -z "$SA" ] && SA="semcache$(tr -dc 'a-z0-9' </dev/urandom | head -c 8)"
 for r in "${REGIONS[@]}"; do
+  [ -n "$LOC" ] && break
   echo "== Trying region $r =="
   az group create -n "$RG" -l "$r" -o none 2>/dev/null || true
   if az storage account create -n "$SA" -g "$RG" -l "$r" --sku Standard_LRS --kind StorageV2 \
        --allow-blob-public-access false --min-tls-version TLS1_2 -o none 2>/tmp/sa_err; then
     LOC="$r"; break
   fi
-  echo "   storage not allowed in $r: $(grep -o '"message": *"[^"]*' /tmp/sa_err | head -1 | cut -c1-160)"
+  echo "   storage not allowed in $r: $(grep -v '^WARNING' /tmp/sa_err | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
 done
 [ -z "$LOC" ] && { echo "Could not create a storage account in any region. Send the messages above to Claude."; exit 1; }
 echo "== Storage account $SA created in $LOC =="
 CONN=$(az storage account show-connection-string -n "$SA" -g "$RG" -o tsv)
 
-SIZE=""
-for s in "${SIZES[@]}"; do
-  echo "== Creating VM ($s) in $LOC, takes ~2 min =="
-  if az vm create -g "$RG" -n "$VM" -l "$LOC" --image Ubuntu2204 --size "$s" \
-       --admin-username azureuser --generate-ssh-keys --public-ip-sku Standard \
-       --nsg-rule SSH -o none 2>/tmp/vm_err; then
-    SIZE="$s"; break
-  fi
-  echo "   $s not available: $(grep -o '"message": *"[^"]*' /tmp/vm_err | head -1 | cut -c1-160)"
-  az vm delete -g "$RG" -n "$VM" --yes -o none 2>/dev/null || true
+SIZE=""; VMLOC=""
+if az vm show -g "$RG" -n "$VM" -o none 2>/dev/null; then
+  SIZE=$(az vm show -g "$RG" -n "$VM" --query hardwareProfile.vmSize -o tsv); VMLOC=$(az vm show -g "$RG" -n "$VM" --query location -o tsv)
+  echo "== Reusing VM $VM ($SIZE, $VMLOC) =="
+fi
+for r in "$LOC" "${REGIONS[@]}"; do
+  [ -n "$SIZE" ] && break
+  for s in "${SIZES[@]}"; do
+    echo "== Creating VM ($s) in $r, takes ~2 min =="
+    if az vm create -g "$RG" -n "$VM" -l "$r" --image Ubuntu2204 --size "$s" \
+         --admin-username azureuser --generate-ssh-keys --public-ip-sku Standard \
+         --nsg-rule SSH -o none 2>/tmp/vm_err; then
+      SIZE="$s"; VMLOC="$r"; break
+    fi
+    echo "   failed: $(grep -v '^WARNING' /tmp/vm_err | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
+    az vm delete -g "$RG" -n "$VM" --yes -o none 2>/dev/null || true
+    # a policy/region refusal applies to every size: go to the next region
+    grep -qiE "RequestDisallowedByPolicy|disallowed|not allowed|LocationNotAvailable" /tmp/vm_err && break
+  done
 done
 [ -z "$SIZE" ] && { echo "Could not create a VM. Send the messages above to Claude."; exit 1; }
-echo "== VM $VM ($SIZE) is running =="
+echo "== VM $VM ($SIZE) is running in $VMLOC =="
 
 cat > /tmp/start_job.sh <<INNER
 #!/bin/bash
@@ -76,11 +91,12 @@ RG=$RG
 VM=$VM
 SA=$SA
 LOC=$LOC
+VMLOC=$VMLOC
 SIZE=$SIZE
 ENV
 echo
 echo "================================================================"
-echo " Done. Region: $LOC  VM size: $SIZE  Storage account: $SA"
+echo " Done. VM: $SIZE in $VMLOC   Storage account: $SA ($LOC)"
 echo " The experiment now runs on the VM by itself (about 45-60 min)."
 echo " Check progress any time with:  bash ~/azure_status.sh"
 echo "================================================================"
