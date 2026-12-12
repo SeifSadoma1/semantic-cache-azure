@@ -49,11 +49,15 @@ for r in "$LOC" "${REGIONS[@]}"; do
   [ -n "$SIZE" ] && break
   for s in "${SIZES[@]}"; do
     echo "== Creating VM ($s) in $r, takes ~2 min =="
-    if az vm create -g "$RG" -n "$VM" -l "$r" --image Ubuntu2204 --size "$s" \
+    az vm create -g "$RG" -n "$VM" -l "$r" --image Ubuntu2204 --size "$s" \
          --admin-username azureuser --generate-ssh-keys --public-ip-sku Standard \
-         --nsg-rule SSH -o none 2>/tmp/vm_err; then
+         --nsg-rule SSH --no-wait -o none 2>/tmp/vm_err
+    # --no-wait avoids an az CLI bug that hides the real error; then wait for the VM ourselves
+    if az vm wait -g "$RG" -n "$VM" --created --timeout 600 2>>/tmp/vm_err && \
+       [ "$(az vm show -g "$RG" -n "$VM" --query provisioningState -o tsv 2>/dev/null)" = "Succeeded" ]; then
       SIZE="$s"; VMLOC="$r"; break
     fi
+    az deployment group list -g "$RG" --query "[?properties.provisioningState=='Failed'] | [-1].properties.error.details[0].message" -o tsv >> /tmp/vm_err 2>/dev/null
     echo "   failed: $(grep -v '^WARNING' /tmp/vm_err | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
     az vm delete -g "$RG" -n "$VM" --yes -o none 2>/dev/null || true
     # a policy/region refusal applies to every size: go to the next region
@@ -62,6 +66,14 @@ for r in "$LOC" "${REGIONS[@]}"; do
 done
 [ -z "$SIZE" ] && { echo "Could not create a VM. Send the messages above to Claude."; exit 1; }
 echo "== VM $VM ($SIZE) is running in $VMLOC =="
+
+if az vm show -g "$RG" -n vm-test-diag -o none 2>/dev/null; then
+  echo "== Removing the test VM from the diagnosis step =="
+  az vm delete -g "$RG" -n vm-test-diag --yes -o none
+  for t in networkInterfaces publicIPAddresses networkSecurityGroups disks virtualNetworks; do
+    for id in $(az resource list -g "$RG" --query "[?contains(name,'vm-test-diag')].id" -o tsv); do az resource delete --ids "$id" -o none 2>/dev/null; done
+  done
+fi
 
 cat > /tmp/start_job.sh <<INNER
 #!/bin/bash
