@@ -85,7 +85,7 @@ cd semantic-cache-azure && sudo -u azureuser git pull -q || true
 cat > .env <<ENV
 AZURE_STORAGE_CONNECTION_STRING=$CONN
 GEMINI_API_KEY=$GEMINI_API_KEY
-GEMINI_MODEL=\${GEMINI_MODEL:-gemini-2.5-flash-lite}
+
 ENV
 chown azureuser:azureuser .env && chmod 600 .env
 systemctl stop semcache 2>/dev/null || true; systemctl reset-failed semcache 2>/dev/null || true

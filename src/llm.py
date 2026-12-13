@@ -5,7 +5,7 @@ are needed for the latency and cost analysis.
 """
 import time
 
-from config import (GEMINI_API_KEY, GEMINI_MODEL, LLM_MAX_OUTPUT_TOKENS, LLM_MIN_INTERVAL_S,
+from config import (GEMINI_API_KEY, GEMINI_FALLBACKS, GEMINI_MODEL, LLM_MAX_OUTPUT_TOKENS, LLM_MIN_INTERVAL_S,
                     PRICES_PER_1M, SYSTEM_PROMPT)
 from utils import get_logger
 
@@ -17,6 +17,7 @@ class GeminiLLM:
         self.model = model
         self.dry_run = dry_run
         self._last = 0.0
+        self.tried = set()
         if not dry_run:
             if not GEMINI_API_KEY:
                 raise RuntimeError("GEMINI_API_KEY is not set (put it in .env).")
@@ -36,12 +37,21 @@ class GeminiLLM:
         from google.genai import types
         cfg = types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT,
                                           max_output_tokens=LLM_MAX_OUTPUT_TOKENS, temperature=0.2)
-        for attempt in range(6):
+        for attempt in range(12):
             self._throttle()
             t0 = time.perf_counter()
             try:
                 r = self.client.models.generate_content(model=self.model, contents=question, config=cfg)
             except Exception as e:  # rate limit / transient errors -> back off and retry
+                msg = str(e)
+                if "404" in msg or "NOT_FOUND" in msg:  # model not offered to this key: switch model
+                    left = [m for m in GEMINI_FALLBACKS if m != self.model and m not in self.tried]
+                    self.tried.add(self.model)
+                    if not left:
+                        raise
+                    log.warning("model %s not available (%s); switching to %s", self.model, msg[:80], left[0])
+                    self.model = left[0]
+                    continue
                 delay = 10 * (attempt + 1)
                 log.warning("LLM call failed (%s); retrying in %ds", str(e)[:120], delay)
                 time.sleep(delay)
@@ -49,7 +59,7 @@ class GeminiLLM:
             ms = (time.perf_counter() - t0) * 1000
             u = r.usage_metadata
             out_tok = (getattr(u, "candidates_token_count", 0) or 0) + (getattr(u, "thoughts_token_count", 0) or 0)
-            return {"answer": (r.text or "").strip(), "latency_ms": ms,
+            return {"answer": (r.text or "").strip(), "latency_ms": ms, "model": self.model,
                     "input_tokens": getattr(u, "prompt_token_count", 0) or 0,
                     "output_tokens": out_tok, "dry_run": False}
         raise RuntimeError("LLM call failed after retries")

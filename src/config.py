@@ -50,7 +50,9 @@ SCALING_TEXTS = 4000                              # texts embedded per thread se
 
 # ---------------------------------------------------------------- LLM (Google Gemini API, free tier)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+# tried in order if a model is not available to this API key (404)
+GEMINI_FALLBACKS = ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-flash-latest"]
 LLM_MAX_OUTPUT_TOKENS = 256
 LLM_MIN_INTERVAL_S = float(os.getenv("LLM_MIN_INTERVAL_S", 6.5))  # stay under free-tier RPM
 LIVE_PAIRS = int(os.getenv("LIVE_PAIRS", 60))     # pairs replayed against the real LLM

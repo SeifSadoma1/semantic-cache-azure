@@ -82,7 +82,7 @@ def main():
     summary = {
         "dry_run": args.dry_run, "smoke_test": args.smoke,
         "environment": environment_info(),
-        "llm_model": GEMINI_MODEL, "embedding_model": prop["model"], "threshold": tau,
+        "llm_model": llm.model, "embedding_model": prop["model"], "threshold": tau,
         "requests": len(rec), "llm_calls": len(misses), "cache_hits": len(hits),
         "phase_b_hit_rate": float(rec[rec.phase == "B"]["cache_hit"].mean()),
         "mean_llm_latency_ms": float(misses["llm_ms"].mean()),
@@ -91,7 +91,7 @@ def main():
         "hits_correct": int(hits["hit_correct"].sum()) if len(hits) else 0,
         "mean_miss_latency_ms": float(misses["total_ms"].mean()),
         "mean_input_tokens": mean_in, "mean_output_tokens": mean_out,
-        "estimated_price_per_llm_call_usd": price_per_call(GEMINI_MODEL, mean_in, mean_out),
+        "estimated_price_per_llm_call_usd": price_per_call(llm.model, mean_in, mean_out),
         "actual_cost_usd": 0.0,  # Gemini API free tier
     }
     rec.to_csv(RESULTS_DIR / "live_requests.csv", index=False)
