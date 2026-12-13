@@ -57,7 +57,7 @@
   <!-- Gemini -->
   <rect x="117" y="910" width="300" height="62" rx="10" fill="#FDEBD9" stroke="#C55A11"/>
   <text x="267" y="935" text-anchor="middle" font-size="14" font-weight="bold" fill="#843C0C">Google Gemini API</text>
-  <text x="267" y="956" text-anchor="middle" font-size="12" fill="#333">cloud-hosted LLM · gemini-2.5-flash-lite · free tier</text>
+  <text x="267" y="956" text-anchor="middle" font-size="12" fill="#333">cloud-hosted LLM · gemini-3.1-flash-lite · free tier</text>
   <!-- arrows -->
   <g stroke="#333" stroke-width="1.5" fill="none" marker-end="url(#a)">
     <path d="M360,66 V130"/>
