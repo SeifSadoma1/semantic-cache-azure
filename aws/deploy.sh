@@ -3,7 +3,7 @@
 #   git clone https://github.com/SeifSadoma1/semantic-cache-azure && cd semantic-cache-azure && bash aws/deploy.sh
 set -euo pipefail
 STACK=${STACK:-semcache}
-REGION=${AWS_DEFAULT_REGION:-$(aws configure get region)}
+REGION=${AWS_REGION:-${AWS_DEFAULT_REGION:-$(aws configure get region)}}
 echo "Region: $REGION   Account: $(aws sts get-caller-identity --query Account --output text)"
 
 # 1) Gemini API key -> SSM Parameter Store (SecureString). Typed here, never stored in the repo.

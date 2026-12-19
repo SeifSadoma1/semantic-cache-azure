@@ -1,0 +1,48 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  CS489 team access - one IAM user per team member in a group with read-only console access plus
+  CloudShell, so each member signs in with their own identity (no shared root login, no access keys).
+Parameters:
+  InitialPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 12
+    Description: Temporary console password; every user must change it at first sign-in
+Resources:
+  TeamGroup:
+    Type: AWS::IAM::Group
+    Properties:
+      GroupName: semcache-team
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/ReadOnlyAccess
+        - arn:aws:iam::aws:policy/AWSCloudShellFullAccess
+        - arn:aws:iam::aws:policy/IAMUserChangePassword
+      Policies:
+        - PolicyName: semcache-demo-operator
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: autoscaling:UpdateAutoScalingGroup
+                Resource: !Sub arn:aws:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/semcache-web-asg
+  SeifUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: seif.sadouma
+      Groups: [!Ref TeamGroup]
+      LoginProfile: {Password: !Ref InitialPassword, PasswordResetRequired: true}
+  OmarUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: omar.elmoatez
+      Groups: [!Ref TeamGroup]
+      LoginProfile: {Password: !Ref InitialPassword, PasswordResetRequired: true}
+  AhmedUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: ahmed.yasser
+      Groups: [!Ref TeamGroup]
+      LoginProfile: {Password: !Ref InitialPassword, PasswordResetRequired: true}
+Outputs:
+  SignInUrl:
+    Value: !Sub https://${AWS::AccountId}.signin.aws.amazon.com/console

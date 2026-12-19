@@ -1,6 +1,6 @@
 # Semantic Caching for Reducing Cost and Latency in Cloud-Hosted LLM Applications
 
-CS489 Cloud Computing – Phase 2 prototype, deployed on **Amazon Web Services** (AWS Free plan account, region us-east-1). The cloud-hosted LLM is the **Google Gemini API** (free tier). The whole AWS stack is created from one CloudFormation template, [`aws/cloudformation.yaml`](aws/cloudformation.yaml).
+CS489 Cloud Computing – Phase 2 prototype, deployed on **Amazon Web Services** (AWS Free plan account, region eu-north-1, Stockholm). The cloud-hosted LLM is the **Google Gemini API** (free tier). The whole AWS stack is created from one CloudFormation template, [`aws/cloudformation.yaml`](aws/cloudformation.yaml).
 
 An earlier version of the same prototype ran on Microsoft Azure; those scripts are kept in `azure/` (set `CLOUD=azure` to use them).
 
@@ -20,7 +20,7 @@ An earlier version of the same prototype ran on Microsoft Azure; those scripts a
 
 ## Run it on AWS
 
-1. Sign in to the AWS Console, switch the region to **US East (N. Virginia) us-east-1**, and open **CloudShell**.
+1. Sign in to the AWS Console, open **CloudShell** (the stack is deployed in the CloudShell region, eu-north-1 Stockholm).
 2. Deploy everything:
    ```bash
    git clone https://github.com/SeifSadoma1/semantic-cache-azure && cd semantic-cache-azure
