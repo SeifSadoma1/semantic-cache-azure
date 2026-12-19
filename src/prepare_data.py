@@ -1,7 +1,7 @@
-"""Step 1: download Quora Question Pairs, clean it, split it, and store it in Azure Blob Storage.
+"""Step 1: download Quora Question Pairs, clean it, split it, and store it in Amazon S3.
 
 Usage:
-    python src/prepare_data.py                 # download from Hugging Face, upload to Azure
+    python src/prepare_data.py                 # download from Hugging Face, upload to S3
     python src/prepare_data.py --tsv FILE      # use the Kaggle/Quora TSV instead
     python src/prepare_data.py --no-cloud      # local smoke test only (no upload)
 """
@@ -132,7 +132,7 @@ def preprocess(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tsv", help="path to quora_duplicate_questions.tsv (optional)")
-    ap.add_argument("--no-cloud", action="store_true", help="skip Azure upload (smoke test only)")
+    ap.add_argument("--no-cloud", action="store_true", help="skip the S3 upload (smoke test only)")
     args = ap.parse_args()
     set_seed()
 
@@ -157,7 +157,7 @@ def main():
         stats["blob_raw_url"] = blob.upload(RAW_FILE, CONTAINER_RAW)
         stats["blob_processed_url"] = blob.upload(PROCESSED_FILE, CONTAINER_PROCESSED)
     else:
-        log.warning("--no-cloud: data NOT uploaded to Azure (smoke test only)")
+        log.warning("--no-cloud: data NOT uploaded to S3 (smoke test only)")
     save_json(stats, PREP_STATS_FILE)
     log.info("done -> %s", PREP_STATS_FILE)
 

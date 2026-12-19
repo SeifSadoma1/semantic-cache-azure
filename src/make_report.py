@@ -15,7 +15,7 @@ import pandas as pd
 import cloud_storage as blob
 from config import CONTAINER_RESULTS, RESULTS_DIR, TARGET_FALSE_HIT_RATE, TEST_PAIRS
 from llm import price_per_call
-from utils import get_logger, load_json, save_json
+from utils import cloud_label, get_logger, load_json, save_json
 
 log = get_logger("report")
 C_BASE, C_PROP, C_GREY = "#4C72B0", "#DD8452", "#8C8C8C"
@@ -136,7 +136,7 @@ def main():
     ax.boxplot(groups, tick_labels=[f"Cache hit (n={len(groups[0])})", f"Cache miss -> LLM (n={len(groups[1])})"],
                showfliers=True)
     ax.set_yscale("log"); ax.set_ylabel("End-to-end latency (ms, log scale)")
-    ax.set_title(f"Live requests on Azure VM{flag}", fontsize=10)
+    ax.set_title(f"Live requests on {cloud_label()}{flag}", fontsize=10)
     fig.savefig(RESULTS_DIR / "fig_live_latency.png"); plt.close(fig)
 
     # ---------- Fig: thread scaling

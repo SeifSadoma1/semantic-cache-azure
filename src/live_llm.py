@@ -1,6 +1,6 @@
 """Step 3: live end-to-end run against the real cloud-hosted LLM.
 
-Replays a small request stream through the PROPOSED cache on the Azure VM:
+Replays a small request stream through the PROPOSED cache on the EC2 instance:
   phase A - the first question of each sampled pair is asked (cache is empty
             for it -> real Gemini call) and the answer is stored in the cache;
   phase B - the second question of each pair is asked; the cache either

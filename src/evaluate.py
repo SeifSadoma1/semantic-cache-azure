@@ -14,7 +14,7 @@ Proposed : threshold calibrated on the validation split for a target false-hit
            higher validation hit rate is selected.
 
 Usage:
-    python src/evaluate.py              # real run on the Azure VM
+    python src/evaluate.py              # real run on the EC2 instance
     python src/evaluate.py --smoke      # tiny local test with a TF-IDF stand-in embedder
 """
 import argparse
@@ -142,7 +142,7 @@ def thread_scaling(model_name: str, texts: list[str], smoke: bool) -> list[dict]
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--smoke", action="store_true", help="local smoke test with TF-IDF stand-in embedder")
-    ap.add_argument("--no-cloud", action="store_true", help="do not download/upload from Azure Blob")
+    ap.add_argument("--no-cloud", action="store_true", help="do not download/upload from cloud storage (S3)")
     args = ap.parse_args()
     set_seed()
 

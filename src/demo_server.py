@@ -1,12 +1,15 @@
-"""Live demo: a small web app on the Azure VM that answers questions through the semantic cache.
+"""Live demo: a small web app that answers questions through the semantic cache.
 
-Run on the VM:
-    uvicorn demo_server:app --app-dir src --host 127.0.0.1 --port 8000
-Then on your laptop open an SSH tunnel:
-    ssh -L 8000:localhost:8000 azureuser@<VM_PUBLIC_IP>
-and browse to http://localhost:8000
+On AWS it runs on every EC2 instance of the Auto Scaling group, behind the
+Application Load Balancer (port 8000, health check GET /health). Each request is
+counted in CloudWatch (namespace SemCache): CacheHit, CacheMiss, LookupLatencyMs.
+
+    uvicorn demo_server:app --app-dir src --host 0.0.0.0 --port 8000
 """
 import html
+import os
+import threading
+import time
 
 from fastapi import FastAPI, Form
 from fastapi.responses import HTMLResponse
@@ -15,7 +18,7 @@ from cache import SemanticCache
 from config import MODELS, RESULTS_DIR
 from embeddings import Embedder, short_name
 from llm import GeminiLLM
-from utils import azure_vm_metadata, load_json
+from utils import aws_ec2_metadata, cloud_label, get_logger, load_json
 
 store = load_json(RESULTS_DIR / "cache_store.json")
 SMOKE = store["model"] == "tfidf"  # cache_store from a local smoke test
@@ -26,8 +29,42 @@ if SMOKE:
 cache = SemanticCache(embedder, threshold=store["threshold"])
 cache.add(store["questions"], store["answers"])
 llm = GeminiLLM(dry_run=SMOKE)
-vm = azure_vm_metadata()
+vm_label = cloud_label()
+ec2 = aws_ec2_metadata()
+log = get_logger("demo")
 stats = {"requests": 0, "hits": 0}
+
+# ---- CloudWatch custom metrics, sent in the background every 30 s (never slows a request)
+_pending = []
+_lock = threading.Lock()
+
+
+def _metric(name, value, unit="Count"):
+    with _lock:
+        _pending.append({"MetricName": name, "Value": float(value), "Unit": unit})
+
+
+def _flush_loop():
+    if not ec2:
+        return
+    try:
+        import boto3
+        cw = boto3.client("cloudwatch", region_name=ec2.get("region", os.getenv("AWS_REGION", "us-east-1")))
+    except Exception as e:  # boto3 missing or no role: the demo still works
+        log.warning("CloudWatch metrics disabled: %s", e)
+        return
+    while True:
+        time.sleep(30)
+        with _lock:
+            batch, _pending[:] = _pending[:], []
+        for i in range(0, len(batch), 500):
+            try:
+                cw.put_metric_data(Namespace="SemCache", MetricData=batch[i:i + 500])
+            except Exception as e:
+                log.warning("put_metric_data failed: %s", e)
+
+
+threading.Thread(target=_flush_loop, daemon=True).start()
 app = FastAPI(title="Semantic Cache Demo")
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Semantic Cache Demo</title>
@@ -36,14 +73,15 @@ input[type=text]{{width:100%;padding:10px;font-size:16px}}button{{padding:10px 1
 .box{{border:1px solid #ddd;border-radius:8px;padding:14px;margin-top:18px}}.hit{{color:#1a7f37;font-weight:700}}
 .miss{{color:#b35900;font-weight:700}}small{{color:#666}}</style></head><body>
 <h2>Semantic Cache for a Cloud-Hosted LLM</h2>
-<small>Running on Azure VM {vm} · embedding model {model} · threshold {tau:.2f} · cache size {size} ·
+<small>Served by {vm} · embedding model {model} · threshold {tau:.2f} · cache size {size} ·
 requests {req} · hits {hits}</small>
 <form method="post" action="/ask"><input type="text" name="q" placeholder="Ask a question..." value="{q}" autofocus>
 <br><button type="submit">Ask</button></form>{result}</body></html>"""
 
 
 def render(q="", result=""):
-    return PAGE.format(vm=html.escape(f"{vm.get('vmSize', 'local')} / {vm.get('location', '-')}"),
+    who = vm_label + (f" ({ec2['instance_id']})" if ec2 else "")
+    return PAGE.format(vm=html.escape(who),
                        model=short_name(model_id), tau=cache.threshold, size=len(cache.questions),
                        req=stats["requests"], hits=stats["hits"], q=html.escape(q), result=result)
 
@@ -57,6 +95,9 @@ def index():
 def ask(q: str = Form(...)):
     stats["requests"] += 1
     hit, ans, sim, matched, ms = cache.lookup(q)
+    _metric("CacheHit" if hit else "CacheMiss", 1)
+    _metric("LookupLatencyMs", ms, "Milliseconds")
+    log.info("ask hit=%s sim=%.3f lookup_ms=%.1f", hit, sim, ms)
     if hit:
         stats["hits"] += 1
         res = (f'<div class="box"><span class="hit">CACHE HIT</span> · similarity {sim:.3f} · {ms:.0f} ms<br>'
@@ -70,9 +111,26 @@ def ask(q: str = Form(...)):
     return render(q, res)
 
 
+@app.get("/health")
+def health():
+    return {"status": "ok", "served_by": vm_label, "instance": ec2.get("instance_id"), "cache_size": len(cache.questions)}
+
+
+@app.post("/api/lookup")
+def api_lookup(q: str = Form(...)):
+    """Cache lookup only (embedding + FAISS search), never calls the LLM. Used by the load test."""
+    hit, ans, sim, matched, ms = cache.lookup(q)
+    _metric("CacheHit" if hit else "CacheMiss", 1)
+    _metric("LookupLatencyMs", ms, "Milliseconds")
+    return {"hit": hit, "similarity": sim, "matched": matched, "latency_ms": ms,
+            "instance": ec2.get("instance_id"), "az": ec2.get("availability_zone")}
+
+
 @app.post("/api/ask")
 def api_ask(q: str = Form(...)):
     hit, ans, sim, matched, ms = cache.lookup(q)
+    _metric("CacheHit" if hit else "CacheMiss", 1)
+    _metric("LookupLatencyMs", ms, "Milliseconds")
     if hit:
         return {"source": "cache", "answer": ans, "similarity": sim, "matched": matched, "latency_ms": ms}
     r = llm.ask(q)

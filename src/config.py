@@ -27,7 +27,12 @@ RAW_FILE = DATA_DIR / "qqp_raw.parquet"
 PROCESSED_FILE = DATA_DIR / "qqp_processed.parquet"
 PREP_STATS_FILE = RESULTS_DIR / "preprocessing_stats.json"
 
-# ---------------------------------------------------------------- Azure Blob Storage
+# ---------------------------------------------------------------- cloud storage
+# aws  : Amazon S3 through the EC2 instance profile (no keys anywhere)
+# azure: Azure Blob Storage (the first prototype)
+CLOUD = os.getenv("CLOUD", "aws").lower()
+S3_BUCKET = os.getenv("S3_BUCKET", "")
+AWS_REGION = os.getenv("AWS_REGION", os.getenv("AWS_DEFAULT_REGION", "us-east-1"))
 AZURE_CONN_STR = os.getenv("AZURE_STORAGE_CONNECTION_STRING", "")
 CONTAINER_RAW = "qqp-raw"
 CONTAINER_PROCESSED = "qqp-processed"
