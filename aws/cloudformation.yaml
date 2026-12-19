@@ -4,28 +4,25 @@ Description: >
   subnets in two Availability Zones, an EC2 worker that runs the experiments, an Auto Scaling
   group behind an Application Load Balancer that serves the demo, S3 for data and results,
   a Lambda function that summarises each run, and CloudWatch logs, metrics, alarms and a dashboard.
-  Built for AWS Academy Learner Lab (uses the pre-created LabRole / LabInstanceProfile).
+  Least-privilege IAM roles for EC2 and Lambda are created here; no access keys are used anywhere.
 
 Parameters:
   WorkerInstanceType:
     Type: String
-    Default: t3.large
-    AllowedValues: [t3.medium, t3.large]
-    Description: Runs the batch experiments (2 vCPU / 8 GiB for two embedding models and FAISS)
+    Default: m7i-flex.large
+    AllowedValues: [m7i-flex.large, c7i-flex.large, t3.large, t3.medium]
+    Description: Runs the batch experiments (m7i-flex.large = 2 vCPU / 8 GiB for two embedding models and FAISS; free-plan eligible)
   WebInstanceType:
     Type: String
-    Default: t3.medium
-    AllowedValues: [t3.small, t3.medium, t3.large]
-    Description: Serves the demo (one embedding model and the cache index, ~1.5 GiB)
+    Default: c7i-flex.large
+    AllowedValues: [c7i-flex.large, t3.small, t3.medium]
+    Description: Serves the demo (c7i-flex.large = 2 vCPU / 4 GiB; one embedding model and the cache index need ~1.5 GiB; free-plan eligible)
   WebDesired:
     Type: Number
     Default: 0
     MinValue: 0
     MaxValue: 4
     Description: Web instances to start with (0 until the worker has produced the cache; aws/demo.sh start sets 2)
-  KeyName:
-    Type: AWS::EC2::KeyPair::KeyName
-    Default: vockey
   AmiId:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
@@ -154,6 +151,64 @@ Resources:
       VpcId: !Ref Vpc
       Tags: [{Key: Name, Value: semcache-worker-sg}]
 
+  # ------------------------------------------------------------------ IAM (least privilege) and key pair
+  KeyPair:  # break-glass SSH key; the private key is kept in SSM Parameter Store /ec2/keypair/<id>. Port 22 is not opened.
+    Type: AWS::EC2::KeyPair
+    Properties: {KeyName: semcache-key, KeyType: ed25519}
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: EC2 instances of the semantic-cache project (worker and web)
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore   # Session Manager instead of SSH
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy    # logs and metrics from the CloudWatch agent
+      Policies:
+        - PolicyName: semcache-data-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListOwnBucket
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:aws:s3:::semcache-${AWS::AccountId}-${AWS::Region}
+              - Sid: ReadWriteOwnPrefixes
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  - !Sub arn:aws:s3:::semcache-${AWS::AccountId}-${AWS::Region}/raw/*
+                  - !Sub arn:aws:s3:::semcache-${AWS::AccountId}-${AWS::Region}/processed/*
+                  - !Sub arn:aws:s3:::semcache-${AWS::AccountId}-${AWS::Region}/results/*
+              - Sid: ReadGeminiKey
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GeminiKeyParameter}
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref InstanceRole]}
+  LambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Lambda semcache-results-summary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: semcache-results-summary
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub arn:aws:s3:::semcache-${AWS::AccountId}-${AWS::Region}/results/latest/*
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition: {StringEquals: {cloudwatch:namespace: SemCache/Experiment}}
+
   # ------------------------------------------------------------------ storage
   ResultsSummaryPermission:
     Type: AWS::Lambda::Permission
@@ -166,7 +221,7 @@ Resources:
   DataBucket:
     Type: AWS::S3::Bucket
     DependsOn: ResultsSummaryPermission
-    DeletionPolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate   # kept when the stack is deleted, removed if the first create fails
     UpdateReplacePolicy: Retain
     Properties:
       BucketName: !Sub semcache-${AWS::AccountId}-${AWS::Region}
@@ -208,7 +263,7 @@ Resources:
       Handler: index.handler
       Timeout: 30
       MemorySize: 128
-      Role: !Sub arn:aws:iam::${AWS::AccountId}:role/LabRole
+      Role: !GetAtt LambdaRole.Arn
       Code:
         ZipFile: |
           import json
@@ -253,8 +308,8 @@ Resources:
     Properties:
       ImageId: !Ref AmiId
       InstanceType: !Ref WorkerInstanceType
-      KeyName: !Ref KeyName
-      IamInstanceProfile: LabInstanceProfile
+      KeyName: !Ref KeyPair
+      IamInstanceProfile: !Ref InstanceProfile
       SubnetId: !Ref PrivateSubnet1
       SecurityGroupIds: [!Ref WorkerSecurityGroup]
       InstanceInitiatedShutdownBehavior: stop
@@ -306,8 +361,8 @@ Resources:
       LaunchTemplateData:
         ImageId: !Ref AmiId
         InstanceType: !Ref WebInstanceType
-        KeyName: !Ref KeyName
-        IamInstanceProfile: {Name: LabInstanceProfile}
+        KeyName: !Ref KeyPair
+        IamInstanceProfile: {Arn: !GetAtt InstanceProfile.Arn}
         SecurityGroupIds: [!Ref WebSecurityGroup]
         Monitoring: {Enabled: true}   # 1-minute metrics so scaling reacts quickly
         MetadataOptions: {HttpTokens: required, HttpEndpoint: enabled}

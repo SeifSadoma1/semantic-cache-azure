@@ -1,6 +1,6 @@
 # Semantic Caching for Reducing Cost and Latency in Cloud-Hosted LLM Applications
 
-CS489 Cloud Computing – Phase 2 prototype, deployed on **Amazon Web Services** (AWS Academy Learner Lab, region us-east-1). The cloud-hosted LLM is the **Google Gemini API** (free tier). The whole AWS stack is created from one CloudFormation template, [`aws/cloudformation.yaml`](aws/cloudformation.yaml).
+CS489 Cloud Computing – Phase 2 prototype, deployed on **Amazon Web Services** (AWS Free plan account, region us-east-1). The cloud-hosted LLM is the **Google Gemini API** (free tier). The whole AWS stack is created from one CloudFormation template, [`aws/cloudformation.yaml`](aws/cloudformation.yaml).
 
 An earlier version of the same prototype ran on Microsoft Azure; those scripts are kept in `azure/` (set `CLOUD=azure` to use them).
 
@@ -10,17 +10,17 @@ An earlier version of the same prototype ran on Microsoft Azure; those scripts a
 |---|---|---|
 | Network | VPC 10.0.0.0/16 in 2 Availability Zones | public subnets 10.0.0.0/24 and 10.0.2.0/24 (ALB, NAT gateway); private subnets 10.0.1.0/24 and 10.0.3.0/24 (all EC2) |
 | | Internet gateway, NAT gateway, S3 gateway endpoint | public route to the IGW; private subnets reach the internet only through the NAT, and S3 through the endpoint |
-| Compute | **EC2 worker** `t3.large`, Ubuntu 24.04, 30 GiB gp3 | runs the whole experiment (download, clean, embed, evaluate, live Gemini run), uploads results to S3, then **stops itself** |
-| | **Auto Scaling group** of `t3.medium` (launch template) across both AZs | serves the demo; target tracking keeps average CPU at 50 % (2 to 4 instances) |
+| Compute | **EC2 worker** `m7i-flex.large` (2 vCPU, 8 GiB), Ubuntu 24.04, 30 GiB gp3 | runs the whole experiment (download, clean, embed, evaluate, live Gemini run), uploads results to S3, then **stops itself** |
+| | **Auto Scaling group** of `c7i-flex.large` (2 vCPU, 4 GiB; launch template) across both AZs | serves the demo; target tracking keeps average CPU at 50 % (2 to 4 instances) |
 | | **Application Load Balancer** | public entry point, health check `GET /health` |
 | | **Lambda** `semcache-results-summary` | runs on every new `results/latest/summary.json`, publishes the headline metrics to CloudWatch and writes `lambda_report.json` |
 | Storage | **S3** `semcache-<account>-<region>` | `raw/`, `processed/`, `results/<date>/`, `results/latest/`; Block Public Access on, versioning on, SSE-S3 |
-| Security | IAM instance profile `LabInstanceProfile`, SSM Parameter Store | no access keys anywhere; the Gemini key is a SecureString read at boot; no SSH port open (admin via SSM Session Manager) |
+| Security | IAM roles created by the stack (EC2 instance profile, Lambda role), SSM Parameter Store | least privilege (S3 access only to this bucket's raw/processed/results prefixes, read only the one SSM parameter); no access keys anywhere; the Gemini key is a SecureString read at boot; no SSH port open (admin via SSM Session Manager) |
 | Monitoring | CloudWatch | dashboard `semcache`, log groups `/semcache/worker` and `/semcache/web`, alarms on unhealthy targets and slow lookups, custom metrics `SemCache/*` |
 
-## Run it on AWS (AWS Academy Learner Lab)
+## Run it on AWS
 
-1. Start the Learner Lab, open the **AWS Console**, and open **CloudShell** (or use the Learner Lab terminal).
+1. Sign in to the AWS Console, switch the region to **US East (N. Virginia) us-east-1**, and open **CloudShell**.
 2. Deploy everything:
    ```bash
    git clone https://github.com/SeifSadoma1/semantic-cache-azure && cd semantic-cache-azure
