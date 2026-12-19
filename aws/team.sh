@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# NOTE: accounts in an AWS Organization whose service control policy denies iam:CreateGroup/CreateUser
+# (for example the console "projects" accounts) cannot use this; invite members with "Manage team" instead.
 # Creates one IAM user per team member (group semcache-team). Asks for a temporary password (hidden).
 read -rsp "Temporary password for the team users (12+ characters, changed at first sign-in): " PW; echo
 aws cloudformation deploy --stack-name semcache-team --template-file aws/team-iam.yaml \
