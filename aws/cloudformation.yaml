@@ -348,7 +348,7 @@ Resources:
           sudo -u ubuntu ./venv/bin/pip install -q --upgrade pip
           sudo -u ubuntu ./venv/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           sudo -u ubuntu ./venv/bin/pip install -q -r requirements.txt
-          KEY=$(./venv/bin/python -c "import boto3; print(boto3.client('ssm', region_name='${AWS::Region}').get_parameter(Name='${GeminiKeyParameter}', WithDecryption=True)['Parameter']['Value'])" 2>/dev/null)
+          KEY=$(bash aws/fetch_key.sh)
           [ -z "$KEY" ] && echo "WARNING: Gemini key not found in SSM ${GeminiKeyParameter}"
           printf 'CLOUD=aws\nS3_BUCKET=%s\nAWS_REGION=%s\nGEMINI_API_KEY=%s\n' "${DataBucket}" "${AWS::Region}" "$KEY" > .env
           chown ubuntu:ubuntu .env && chmod 600 .env
@@ -401,7 +401,7 @@ Resources:
             sudo -u ubuntu ./venv/bin/pip install -q --upgrade pip
             sudo -u ubuntu ./venv/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
             sudo -u ubuntu ./venv/bin/pip install -q -r requirements.txt
-            KEY=$(./venv/bin/python -c "import boto3; print(boto3.client('ssm', region_name='${AWS::Region}').get_parameter(Name='${GeminiKeyParameter}', WithDecryption=True)['Parameter']['Value'])" 2>/dev/null)
+            KEY=$(bash aws/fetch_key.sh)
             printf 'CLOUD=aws\nS3_BUCKET=%s\nAWS_REGION=%s\nGEMINI_API_KEY=%s\n' "${DataBucket}" "${AWS::Region}" "$KEY" > .env
             chown ubuntu:ubuntu .env && chmod 600 .env
             unset KEY

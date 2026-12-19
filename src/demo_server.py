@@ -20,6 +20,7 @@ from embeddings import Embedder, short_name
 from llm import GeminiLLM
 from utils import aws_ec2_metadata, cloud_label, get_logger, load_json
 
+log = get_logger("demo")
 store = load_json(RESULTS_DIR / "cache_store.json")
 SMOKE = store["model"] == "tfidf"  # cache_store from a local smoke test
 model_id = store["model"] if (SMOKE or "/" in store["model"]) else next(m for m in MODELS if short_name(m) == store["model"])
@@ -28,10 +29,13 @@ if SMOKE:
     embedder.fit(store["questions"])
 cache = SemanticCache(embedder, threshold=store["threshold"])
 cache.add(store["questions"], store["answers"])
-llm = GeminiLLM(dry_run=SMOKE)
+try:
+    llm = GeminiLLM(dry_run=SMOKE)
+except RuntimeError as e:  # no key yet: serve cache hits, report misses, keep /health up
+    log.warning("LLM disabled: %s", e)
+    llm = None
 vm_label = cloud_label()
 ec2 = aws_ec2_metadata()
-log = get_logger("demo")
 stats = {"requests": 0, "hits": 0}
 
 # ---- CloudWatch custom metrics, sent in the background every 30 s (never slows a request)
@@ -102,6 +106,8 @@ def ask(q: str = Form(...)):
         stats["hits"] += 1
         res = (f'<div class="box"><span class="hit">CACHE HIT</span> · similarity {sim:.3f} · {ms:.0f} ms<br>'
                f'<small>matched: {html.escape(matched)}</small><p>{html.escape(ans)}</p></div>')
+    elif llm is None:
+        res = f'<div class="box"><span class="miss">CACHE MISS</span> · best similarity {sim:.3f} · LLM not configured on this instance</div>'
     else:
         r = llm.ask(q)
         cache.add([q], [r["answer"]])
@@ -133,6 +139,8 @@ def api_ask(q: str = Form(...)):
     _metric("LookupLatencyMs", ms, "Milliseconds")
     if hit:
         return {"source": "cache", "answer": ans, "similarity": sim, "matched": matched, "latency_ms": ms}
+    if llm is None:
+        return {"source": "none", "answer": None, "similarity": sim, "latency_ms": ms, "error": "LLM not configured"}
     r = llm.ask(q)
     cache.add([q], [r["answer"]])
     return {"source": "llm", "answer": r["answer"], "similarity": sim, "latency_ms": ms + r["latency_ms"]}
